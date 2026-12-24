@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASCII Portrait Animation</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud {
+      position: fixed;
+      left: 16px;
+      bottom: 16px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      background: rgba(15, 15, 18, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      z-index: 10;
+    }
+    button, label.btn {
+      background: #18181b;
+      color: #f4f4f5;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover, label.btn:hover { background: #27272a; }
+    input[type="file"] { display: none; }
+    .hint { opacity: 0.8; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div class="hud">
+    <button id="replayBtn" type="button">Replay</button>
+    <label class="btn" for="imgInput">Pick 1000017808.jpg</label>
+    <input id="imgInput" type="file" accept="image/*" />
+    <span class="hint" id="status">Drop 1000017808.jpg anywhere or click the button</span>
+  </div>
+
+  <script>
+    // Agar aap chahein to apni image ka Base64 string yahan paste kar dein:
+    // "data:image/jpeg;base64,...."
+    const EMBEDDED_DATA_URI = "";
+
+    const FALLBACK_SVG_URI = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" viewBox="0 0 900 500">
+        <rect width="900" height="500" fill="#231c1a"/>
+        <path d="M120 175 Q245 110 375 165" stroke="#120f10" stroke-width="32" fill="none" stroke-linecap="round"/>
+        <path d="M525 160 Q685 95 820 175" stroke="#120f10" stroke-width="36" fill="none" stroke-linecap="round"/>
+        <ellipse cx="265" cy="270" rx="108" ry="54" fill="#d9c6be"/>
+        <circle cx="272" cy="270" r="38" fill="#3a2620"/>
+        <circle cx="272" cy="270" r="18" fill="#09090b"/>
+        <circle cx="286" cy="256" r="9" fill="#ffffff"/>
+        <ellipse cx="655" cy="260" rx="128" ry="62" fill="#e6d3cb"/>
+        <circle cx="650" cy="260" r="44" fill="#3a2620"/>
+        <circle cx="650" cy="260" r="20" fill="#09090b"/>
+        <circle cx="668" cy="244" r="10" fill="#ffffff"/>
+      </svg>
+    `);
+
+    const CHARSET = " .:-=+*#%@";
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const sampleCanvas = document.createElement("canvas");
+    const sampleCtx = sampleCanvas.getContext("2d");
+
+    const statusEl = document.getElementById("status");
+    const replayBtn = document.getElementById("replayBtn");
+    const imgInput = document.getElementById("imgInput");
+
+    let cells = [];
+    let animStart = performance.now();
+    let currentImage = null;
+
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+
+    function buildGrid(img) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const viewW = window.innerWidth;
+      const viewH = window.innerHeight;
+
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const cellW = Math.max(7, Math.min(12, Math.floor(viewW / 125)));
+      const cellH = Math.round(cellW * 1.15);
+      const cols = Math.floor(viewW / cellW);
+      const rows = Math.floor(viewH / cellH);
+
+      sampleCanvas.width = cols;
+      sampleCanvas.height = rows;
+
+      const imgW = img.naturalWidth || img.width;
+      const imgH = img.naturalHeight || img.height;
+      const imgAspect = imgW / imgH;
+      const gridAspect = cols / rows;
+
+      let sx = 0, sy = 0, sw = imgW, sh = imgH;
+      if (imgAspect > gridAspect) {
+        sw = imgH * gridAspect;
+        sx = (imgW - sw) * 0.5;
+      } else {
+        sh = imgW / gridAspect;
+        sy = (imgH - sh) * 0.5;
+      }
+
+      sampleCtx.clearRect(0, 0, cols, rows);
+      sampleCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
+
+      const data = sampleCtx.getImageData(0, 0, cols, rows).data;
+      const grays = new Float32Array(cols * rows);
+      for (let i = 0; i < cols * rows; i++) {
+        grays[i] = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) / 255;
+      }
+
+      const sorted = Float32Array.from(grays).sort();
+      const lo = sorted[Math.floor(sorted.length * 0.05)] || 0;
+      const hi = Math.max(lo + 1e-3, sorted[Math.floor(sorted.length * 0.95)] || 1);
+
+      const offsetX = (viewW - cols * cellW) * 0.5;
+      const offsetY = (viewH - rows * cellH) * 0.5;
+
+      cells = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const norm = Math.max(0, Math.min(1, (grays[r * cols + c] - lo) / (hi - lo)));
+          const boosted = Math.pow(norm, 0.85);
+          const charIdx = Math.min(CHARSET.length - 1, Math.floor(boosted * CHARSET.length));
+
+          cells.push({
+            tx: offsetX + c * cellW + cellW * 0.5,
+            ty: offsetY + r * cellH + cellH * 0.5,
+            sx: Math.random() * viewW,
+            sy: Math.random() * viewH,
+            targetChar: CHARSET[charIdx],
+            baseAlpha: 0.12 + boosted * 0.88,
+            delay: Math.random() * 0.35,
+            phase: Math.random() * Math.PI * 2,
+            fontSize: cellH * 0.95
+          });
+        }
+      }
+
+      animStart = performance.now();
+      statusEl.textContent = `${cols}×${rows} ASCII ready (no server)`;
+    }
+
+    function render(now) {
+      const viewW = window.innerWidth;
+      const viewH = window.innerHeight;
+      const elapsed = (now - animStart) / 1000;
+      const duration = 3.2;
+
+      ctx.fillStyle = "#09090b";
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        const localT = Math.max(0, Math.min(1, (elapsed - cell.delay) / (duration * 0.65)));
+        const eased = easeOutCubic(localT);
+        const shimmer = localT >= 1 ? 0.94 + 0.06 * Math.sin(now * 0.0025 + cell.phase) : 1;
+
+        const x = cell.sx + (cell.tx - cell.sx) * eased;
+        const y = cell.ty + (cell.ty - cell.sy) * eased;
+
+        let ch = cell.targetChar;
+        if (localT < 0.85) {
+          const idx = Math.floor((Math.sin(now * 0.02 + cell.phase + i) * 0.5 + 0.5) * CHARSET.length);
+          ch = CHARSET[Math.min(CHARSET.length - 1, idx)];
+        }
+
+        const alpha = (0.25 + 0.75 * eased) * cell.baseAlpha * shimmer;
+        ctx.font = `${cell.fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.fillStyle = `rgba(244, 244, 245, ${alpha.toFixed(3)})`;
+        ctx.fillText(ch, x, y);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    function loadDataUri(uri) {
+      const img = new Image();
+      img.onload = () => {
+        currentImage = img;
+        buildGrid(img);
+      };
+      img.src = uri;
+    }
+
+    function handleFile(file) {
+      if (!file || !file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => loadDataUri(ev.target.result);
+      reader.readAsDataURL(file);
+    }
+
+    replayBtn.addEventListener("click", () => currentImage && buildGrid(currentImage));
+    imgInput.addEventListener("change", (e) => handleFile(e.target.files && e.target.files[0]));
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      handleFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+    });
+    window.addEventListener("resize", () => currentImage && buildGrid(currentImage));
+
+    loadDataUri(EMBEDDED_DATA_URI || FALLBACK_SVG_URI);
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
