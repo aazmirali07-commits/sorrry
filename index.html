@@ -1,232 +1,79 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ASCII Portrait Animation</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      background: #09090b;
-      color: #f4f4f5;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      overflow: hidden;
-    }
-    canvas { display: block; width: 100vw; height: 100vh; }
-    .hud {
-      position: fixed;
-      left: 16px;
-      bottom: 16px;
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      flex-wrap: wrap;
-      background: rgba(15, 15, 18, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      padding: 8px 12px;
-      border-radius: 10px;
-      font-size: 12px;
-      z-index: 10;
-    }
-    button, label.btn {
-      background: #18181b;
-      color: #f4f4f5;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      border-radius: 6px;
-      padding: 5px 10px;
-      font: inherit;
-      cursor: pointer;
-    }
-    button:hover, label.btn:hover { background: #27272a; }
-    input[type="file"] { display: none; }
-    .hint { opacity: 0.8; }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#08060b" />
+<title>FLOWERS FOR NUBAISHA</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;min-height:100%;background:#08060b;color:#fff;font-family:Georgia,'Times New Roman',serif}
+  body{display:flex;justify-content:center;padding:24px 14px 40px;background:radial-gradient(ellipse at 50% 35%,#201322 0%,#0b0810 48%,#050408 100%)}
+  .page{width:min(100%,520px);text-align:center}.eyebrow{font:11px/1.4 Arial,sans-serif;letter-spacing:.32em;text-transform:uppercase;color:#d9a9c6;margin:4px 0 10px}
+  h1{font-weight:400;font-size:clamp(29px,7vw,42px);margin:0 0 8px;color:#ffe8f4}.sub{font:13px/1.6 Arial,sans-serif;color:#b9aab8;margin:0 auto 20px;max-width:340px}
+  .stage{position:relative;width:min(100%,390px);aspect-ratio:9/16;margin:0 auto;overflow:hidden;border:1px solid #59394f;border-radius:18px;background:#030205;box-shadow:0 20px 70px #000b}
+  canvas{display:block;width:100%;height:100%;object-fit:contain;background:#030205}
+  .caption{font:12px/1.6 Arial,sans-serif;color:#bbaaba;margin:14px auto 0;max-width:360px;min-height:38px}
+  .footer{font:10px Arial,sans-serif;letter-spacing:.15em;color:#735e70;margin-top:22px;text-transform:uppercase}
+  @media(prefers-reduced-motion:reduce){.tabs button{transition:none}}
+</style>
 </head>
 <body>
-  <canvas id="scene"></canvas>
-
-  <div class="hud">
-    <button id="replayBtn" type="button">Replay</button>
-    <label class="btn" for="imgInput">Pick 1000017808.jpg</label>
-    <input id="imgInput" type="file" accept="image/*" />
-    <span class="hint" id="status">Drop 1000017808.jpg anywhere or click the button</span>
-  </div>
-
-  <script>
-    // Agar aap chahein to apni image ka Base64 string yahan paste kar dein:
-    // "data:image/jpeg;base64,...."
-    const EMBEDDED_DATA_URI = "";
-
-    const FALLBACK_SVG_URI = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`
-      <svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" viewBox="0 0 900 500">
-        <rect width="900" height="500" fill="#231c1a"/>
-        <path d="M120 175 Q245 110 375 165" stroke="#120f10" stroke-width="32" fill="none" stroke-linecap="round"/>
-        <path d="M525 160 Q685 95 820 175" stroke="#120f10" stroke-width="36" fill="none" stroke-linecap="round"/>
-        <ellipse cx="265" cy="270" rx="108" ry="54" fill="#d9c6be"/>
-        <circle cx="272" cy="270" r="38" fill="#3a2620"/>
-        <circle cx="272" cy="270" r="18" fill="#09090b"/>
-        <circle cx="286" cy="256" r="9" fill="#ffffff"/>
-        <ellipse cx="655" cy="260" rx="128" ry="62" fill="#e6d3cb"/>
-        <circle cx="650" cy="260" r="44" fill="#3a2620"/>
-        <circle cx="650" cy="260" r="20" fill="#09090b"/>
-        <circle cx="668" cy="244" r="10" fill="#ffffff"/>
-      </svg>
-    `);
-
-    const CHARSET = " .:-=+*#%@";
-    const canvas = document.getElementById("scene");
-    const ctx = canvas.getContext("2d");
-    const sampleCanvas = document.createElement("canvas");
-    const sampleCtx = sampleCanvas.getContext("2d");
-
-    const statusEl = document.getElementById("status");
-    const replayBtn = document.getElementById("replayBtn");
-    const imgInput = document.getElementById("imgInput");
-
-    let cells = [];
-    let animStart = performance.now();
-    let currentImage = null;
-
-    function easeOutCubic(t) {
-      return 1 - Math.pow(1 - t, 3);
-    }
-
-    function buildGrid(img) {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const viewW = window.innerWidth;
-      const viewH = window.innerHeight;
-
-      canvas.width = Math.floor(viewW * dpr);
-      canvas.height = Math.floor(viewH * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      const cellW = Math.max(7, Math.min(12, Math.floor(viewW / 125)));
-      const cellH = Math.round(cellW * 1.15);
-      const cols = Math.floor(viewW / cellW);
-      const rows = Math.floor(viewH / cellH);
-
-      sampleCanvas.width = cols;
-      sampleCanvas.height = rows;
-
-      const imgW = img.naturalWidth || img.width;
-      const imgH = img.naturalHeight || img.height;
-      const imgAspect = imgW / imgH;
-      const gridAspect = cols / rows;
-
-      let sx = 0, sy = 0, sw = imgW, sh = imgH;
-      if (imgAspect > gridAspect) {
-        sw = imgH * gridAspect;
-        sx = (imgW - sw) * 0.5;
-      } else {
-        sh = imgW / gridAspect;
-        sy = (imgH - sh) * 0.5;
-      }
-
-      sampleCtx.clearRect(0, 0, cols, rows);
-      sampleCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
-
-      const data = sampleCtx.getImageData(0, 0, cols, rows).data;
-      const grays = new Float32Array(cols * rows);
-      for (let i = 0; i < cols * rows; i++) {
-        grays[i] = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) / 255;
-      }
-
-      const sorted = Float32Array.from(grays).sort();
-      const lo = sorted[Math.floor(sorted.length * 0.05)] || 0;
-      const hi = Math.max(lo + 1e-3, sorted[Math.floor(sorted.length * 0.95)] || 1);
-
-      const offsetX = (viewW - cols * cellW) * 0.5;
-      const offsetY = (viewH - rows * cellH) * 0.5;
-
-      cells = [];
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const norm = Math.max(0, Math.min(1, (grays[r * cols + c] - lo) / (hi - lo)));
-          const boosted = Math.pow(norm, 0.85);
-          const charIdx = Math.min(CHARSET.length - 1, Math.floor(boosted * CHARSET.length));
-
-          cells.push({
-            tx: offsetX + c * cellW + cellW * 0.5,
-            ty: offsetY + r * cellH + cellH * 0.5,
-            sx: Math.random() * viewW,
-            sy: Math.random() * viewH,
-            targetChar: CHARSET[charIdx],
-            baseAlpha: 0.12 + boosted * 0.88,
-            delay: Math.random() * 0.35,
-            phase: Math.random() * Math.PI * 2,
-            fontSize: cellH * 0.95
-          });
-        }
-      }
-
-      animStart = performance.now();
-      statusEl.textContent = `${cols}×${rows} ASCII ready (no server)`;
-    }
-
-    function render(now) {
-      const viewW = window.innerWidth;
-      const viewH = window.innerHeight;
-      const elapsed = (now - animStart) / 1000;
-      const duration = 3.2;
-
-      ctx.fillStyle = "#09090b";
-      ctx.fillRect(0, 0, viewW, viewH);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-
-      for (let i = 0; i < cells.length; i++) {
-        const cell = cells[i];
-        const localT = Math.max(0, Math.min(1, (elapsed - cell.delay) / (duration * 0.65)));
-        const eased = easeOutCubic(localT);
-        const shimmer = localT >= 1 ? 0.94 + 0.06 * Math.sin(now * 0.0025 + cell.phase) : 1;
-
-        const x = cell.sx + (cell.tx - cell.sx) * eased;
-        const y = cell.ty + (cell.ty - cell.sy) * eased;
-
-        let ch = cell.targetChar;
-        if (localT < 0.85) {
-          const idx = Math.floor((Math.sin(now * 0.02 + cell.phase + i) * 0.5 + 0.5) * CHARSET.length);
-          ch = CHARSET[Math.min(CHARSET.length - 1, idx)];
-        }
-
-        const alpha = (0.25 + 0.75 * eased) * cell.baseAlpha * shimmer;
-        ctx.font = `${cell.fontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-        ctx.fillStyle = `rgba(244, 244, 245, ${alpha.toFixed(3)})`;
-        ctx.fillText(ch, x, y);
-      }
-
-      requestAnimationFrame(render);
-    }
-
-    function loadDataUri(uri) {
-      const img = new Image();
-      img.onload = () => {
-        currentImage = img;
-        buildGrid(img);
-      };
-      img.src = uri;
-    }
-
-    function handleFile(file) {
-      if (!file || !file.type.startsWith("image/")) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => loadDataUri(ev.target.result);
-      reader.readAsDataURL(file);
-    }
-
-    replayBtn.addEventListener("click", () => currentImage && buildGrid(currentImage));
-    imgInput.addEventListener("change", (e) => handleFile(e.target.files && e.target.files[0]));
-    window.addEventListener("dragover", (e) => e.preventDefault());
-    window.addEventListener("drop", (e) => {
-      e.preventDefault();
-      handleFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
-    });
-    window.addEventListener("resize", () => currentImage && buildGrid(currentImage));
-
-    loadDataUri(EMBEDDED_DATA_URI || FALLBACK_SVG_URI);
-    requestAnimationFrame(render);
-  </script>
+<main class="page">
+  <p class="eyebrow"> I love you my pretty girl even when you are mad at me!</p>
+  <h1>A little bouquet for my angry potato♡</h1>
+  <p class="sub"> Nubaisha pls forgive this stupid human who is very much in love with you.</p>
+  <section class="stage">
+    <canvas id="art" width="720" height="1280" aria-label="Animated pink flower bouquet forming from glowing particles"></canvas>
+  </section>
+  <p class="caption" id="caption">pls stop being mad at my flowers are getting nervous.</p>
+  <p class="footer">grumpy girl accept your flowers · ♡</p>
+</main>
+<script>
+const canvas=document.getElementById('art'),ctx=canvas.getContext('2d');
+let start=performance.now(),raf=0;
+const W=720,H=1280,cx=360;
+const rand=(a,b)=>a+Math.random()*(b-a);
+const flowers=[
+ {x:250,y:620,r:86,c:'#f5a9c8',inner:'#f6d0d9',n:6}, {x:390,y:570,r:95,c:'#f7b4ce',inner:'#f7d7df',n:6},
+ {x:500,y:665,r:82,c:'#e98db7',inner:'#f5c6d7',n:6}, {x:160,y:710,r:75,c:'#f4a5c4',inner:'#f9d0df',n:6},
+ {x:315,y:760,r:76,c:'#f6c0d4',inner:'#ffe0e7',n:6}, {x:440,y:800,r:70,c:'#e98eaf',inner:'#f6c5d5',n:6},
+ {x:250,y:500,r:57,c:'#f8c5d8',inner:'#fff0e8',n:5}, {x:475,y:500,r:58,c:'#f3a8c8',inner:'#ffe2e8',n:5}
+];
+function petal(x,y,angle,len,w,color,alpha=1){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(-w,-len*.28,-w*.8,-len*.88,0,-len);ctx.bezierCurveTo(w*.8,-len*.88,w,-len*.28,0,0);ctx.fill();ctx.restore()}
+function drawFlower(f,t,scale=1){
+ const bloom=Math.min(1,Math.max(0,(t-f.delay)/1.1));if(!bloom)return;
+ ctx.save();ctx.translate(f.x,f.y);ctx.scale(scale*bloom,scale*bloom);
+ for(let layer=0;layer<2;layer++)for(let i=0;i<f.n;i++){
+  let a=i*Math.PI*2/f.n+(layer*.48);petal(0,0,a,f.r*(layer?0.78:1),f.r*.43,layer?f.inner:f.c,.96);
+ }
+ ctx.fillStyle='#f4d4a0';ctx.beginPath();ctx.arc(0,0,f.r*.18,0,Math.PI*2);ctx.fill();
+ for(let i=0;i<13;i++){let a=i*2.4,rr=f.r*.13;ctx.fillStyle='#9c624d';ctx.beginPath();ctx.arc(Math.cos(a)*rr,Math.sin(a)*rr,3.2,0,Math.PI*2);ctx.fill()}
+ ctx.restore();
+}
+function drawLeaf(x,y,a,s){ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(s,s);ctx.fillStyle='#456d50';ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(-38,-48,-4,-105);ctx.quadraticCurveTo(35,-57,0,0);ctx.fill();ctx.strokeStyle='#9bb17c';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-4,-98);ctx.stroke();ctx.restore()}
+function drawButterfly(x,y,t){ctx.save();ctx.translate(x,y);ctx.rotate(Math.sin(t*2)*.13);let flap=Math.sin(t*9)*.35+.55;ctx.fillStyle='#6cb9ed';ctx.shadowColor='#5db9ff';ctx.shadowBlur=22;
+ ctx.save();ctx.scale(1,flap);ctx.beginPath();ctx.ellipse(-12,-5,14,22,-.45,0,Math.PI*2);ctx.ellipse(12,-5,14,22,.45,0,Math.PI*2);ctx.fill();ctx.restore();ctx.shadowBlur=0;ctx.strokeStyle='#d7f1ff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-8);ctx.lineTo(0,12);ctx.stroke();ctx.restore()}
+function drawRibbon(){ctx.fillStyle='#bd789e';ctx.beginPath();ctx.moveTo(190,820);ctx.lineTo(535,820);ctx.lineTo(445,1110);ctx.quadraticCurveTo(360,1160,275,1110);ctx.closePath();ctx.fill();ctx.strokeStyle='#e9b2cb';ctx.lineWidth=8;ctx.stroke();ctx.fillStyle='#f0b8d1';ctx.beginPath();ctx.ellipse(360,1100,72,28,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(330,1090);ctx.quadraticCurveTo(270,1110,285,1170);ctx.quadraticCurveTo(330,1155,360,1110);ctx.fill();ctx.beginPath();ctx.moveTo(390,1090);ctx.quadraticCurveTo(450,1110,435,1170);ctx.quadraticCurveTo(390,1155,360,1110);ctx.fill()}
+function draw(t){
+ ctx.clearRect(0,0,W,H);let bg=ctx.createRadialGradient(360,650,20,360,650,650);bg.addColorStop(0,'#140b18');bg.addColorStop(1,'#020104');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ // Fine drifting sparkle field
+ for(let i=0;i<125;i++){let x=(i*97+Math.sin(t*.5+i)*18)%W,y=(i*173+t*19)%H;ctx.fillStyle=`rgba(230,190,230,${.12+.2*Math.sin(i+t*2)**2})`;ctx.fillRect(x,y,2,2)}
+ // Stems and leaves grow into place
+ let grow=Math.min(1,Math.max(0,(t-1.1)/2.2));ctx.save();ctx.globalAlpha=grow;ctx.strokeStyle='#496d50';ctx.lineWidth=9;ctx.lineCap='round';
+ flowers.forEach((f,i)=>{ctx.beginPath();ctx.moveTo(360,850);ctx.quadraticCurveTo(350+(f.x-360)*.3,760,f.x,f.y+30);ctx.stroke()});ctx.restore();
+ if(t>2) {drawLeaf(300,850,-.6,1.1);drawLeaf(420,860,.55,1.15);drawLeaf(245,820,-.9,.85);drawLeaf(480,830,.8,.9);}
+ drawRibbon();
+ flowers.forEach((f,i)=>drawFlower({...f,delay:2.2+i*.27},t,1));
+ // Bouquet wrap silhouette
+ if(t>4){ctx.globalAlpha=Math.min(1,(t-4)/1.2);ctx.fillStyle='#d89bb8';ctx.beginPath();ctx.moveTo(150,800);ctx.lineTo(570,800);ctx.lineTo(440,1080);ctx.quadraticCurveTo(360,1125,280,1080);ctx.closePath();ctx.fill();ctx.strokeStyle='#f0c0d3';ctx.lineWidth=5;ctx.stroke();ctx.globalAlpha=1;}
+ let bx=130+((t*58)%500),by=390+Math.sin(t*1.4)*90;drawButterfly(bx,by,t);
+ // particle stream around bouquet while it forms
+ if(t<6){for(let i=0;i<180;i++){let a=i*2.399+t*.8,rr=100+(i%29)*10;let x=360+Math.cos(a)*rr,y=730+Math.sin(a)*rr*.65;ctx.fillStyle=`rgba(227,183,226,${.08+.35*(1-t/6)})`;ctx.beginPath();ctx.arc(x,y,rand(1,2.8),0,Math.PI*2);ctx.fill()}}
+ // gentle final glow and zoom pulse
+ if(t>7){let a=.08+.05*Math.sin(t*1.4);ctx.fillStyle=`rgba(255,190,220,${a})`;ctx.fillRect(0,0,W,H)}
+}
+function loop(now){let t=((now-start)/1000)%15;draw(t);raf=requestAnimationFrame(loop)}
+raf=requestAnimationFrame(loop);
+</script>
 </body>
 </html>
